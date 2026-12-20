@@ -378,7 +378,6 @@ export async function withSession<T>(dataDir: string | undefined, work: (session
 }
 
 export async function call(dataDir: string | undefined, method: string, params: Value | undefined, timeout: number = CALL_TIMEOUT, requireOutcome = false): Promise<Value> {
-  if (params !== undefined && unsendable(params)) throw new Unsendable();
   let remoteHost = null;
   try {
     remoteHost = resolveRemoteHost();
@@ -390,6 +389,7 @@ export async function call(dataDir: string | undefined, method: string, params: 
     });
   }
   if (remoteHost !== null) {
+    if (params !== undefined && unsendable(params)) throw new Unsendable();
     try {
       return await remoteControlCall(remoteHost, method, params, timeout);
     } catch (error) {
