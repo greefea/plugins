@@ -115,12 +115,18 @@ describe("lifecycle", () => {
     expect(await server.handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined();
     expect(server.initialized).toBe(true);
     const tools = resultOf(await call(server, "tools/list"))["tools"] as Array<Record<string, unknown>>;
-    expect(tools.map((tool) => tool["name"])).toEqual(["browser_repl", "browser_act"]);
+    expect(tools.map((tool) => tool["name"])).toEqual(["browser_profiles", "browser_repl", "browser_act"]);
     const chars = JSON.stringify(TOOLS).length;
-    expect(chars).toBeLessThan(2200);
-    expect(Math.ceil((chars + INSTRUCTIONS.length) / 4)).toBeLessThan(560);
-    const replTool = tools[0] as { title: string; inputSchema: { properties: Record<string, Record<string, unknown>> }; annotations: Record<string, unknown> };
-    const actTool = tools[1] as { title: string; inputSchema: { properties: Record<string, Record<string, unknown>> }; annotations: Record<string, unknown> };
+    expect(chars).toBeLessThan(2800);
+    expect(Math.ceil((chars + INSTRUCTIONS.length) / 4)).toBeLessThan(800);
+    const profilesTool = tools[0] as { title: string; annotations: Record<string, unknown> };
+    const replTool = tools[1] as { title: string; inputSchema: { properties: Record<string, Record<string, unknown>> }; annotations: Record<string, unknown> };
+    const actTool = tools[2] as { title: string; inputSchema: { properties: Record<string, Record<string, unknown>> }; annotations: Record<string, unknown> };
+    expect(profilesTool.title).toBe("Browser Profiles");
+    expect(profilesTool.annotations["readOnlyHint"]).toBe(true);
+    expect(profilesTool.annotations["destructiveHint"]).toBe(false);
+    expect(profilesTool.annotations["idempotentHint"]).toBe(true);
+    expect(profilesTool.annotations["openWorldHint"]).toBe(false);
     expect(replTool.title).toBe("Browser JS REPL");
     expect(actTool.title).toBe("Single Browse Command");
     expect(replTool.inputSchema.properties["code"]?.["minLength"]).toBe(1);
@@ -485,7 +491,7 @@ describe.skipIf(!fs.existsSync(BINARY))("built binary over stdio", () => {
         return [reply["id"], reply] as const;
       }));
       expect((replies.get(1)?.["result"] as Record<string, unknown>)["serverInfo"]).toMatchObject({ name: "ardia-browser" });
-      expect(((replies.get(2)?.["result"] as Record<string, unknown>)["tools"] as unknown[]).length).toBe(2);
+      expect(((replies.get(2)?.["result"] as Record<string, unknown>)["tools"] as unknown[]).length).toBe(3);
       const repl = textOf(replies.get(3)?.["result"] as Record<string, unknown>);
       expect(repl).toContain("ran: return document.title");
       expect(repl).toContain("[tab t1 | <page-data");
@@ -504,7 +510,10 @@ describe.skipIf(!fs.existsSync(BINARY))("built binary over stdio", () => {
       const frames = reader.push(framed.out);
       expect(reader.framing).toBe("content-length");
       expect(frames.length).toBe(2);
-      expect(framed.err).toBe("");
+      const events = framed.err.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(events.map((e) => e["event"])).toEqual(["startup", "shutdown"]);
+      expect(events[0]?.["source"]).toBe("ardia-mcp");
+      expect(events[1]?.["reason"]).toBe("stdin-end");
     } finally {
       daemon.stop();
       fs.rmSync(dir, { recursive: true, force: true });

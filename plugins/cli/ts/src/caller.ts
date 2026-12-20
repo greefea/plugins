@@ -5,15 +5,25 @@ import { topLevelString } from "./plist.ts";
 
 export const FALLBACK = "ardia";
 const MAX_NAME = 40;
+const MAX_TITLE = 80;
 const MAX_APP_PATH = 1024;
 const MAX_DEPTH = 64;
 const MAX_INFO_PLIST = 1024 * 1024;
 const AGENTS: readonly (readonly [string, string])[] = [
   ["claude", "Claude Code"],
+  ["claude-code", "Claude Code"],
   ["codex", "Codex"],
+  ["cursor", "Cursor Agent"],
   ["cursor-agent", "Cursor Agent"],
   ["gemini", "Gemini CLI"],
+  ["gemini-cli", "Gemini CLI"],
   ["opencode", "OpenCode"],
+  ["t3-code", "T3 Code"],
+  ["hermes", "Hermes"],
+  ["openclaw", "OpenClaw"],
+  ["herdr", "Herdr"],
+  ["orca", "Orca"],
+  ["antigravity", "Antigravity"],
   ["aider", "Aider"],
   ["amp", "Amp"],
   ["goose", "Goose"],
@@ -21,6 +31,7 @@ const AGENTS: readonly (readonly [string, string])[] = [
   ["droid", "Droid"],
   ["qwen", "Qwen Code"],
   ["copilot", "Copilot CLI"],
+  ["copilot-cli", "Copilot CLI"],
   ["kiro-cli", "Kiro"],
   ["cline", "Cline"],
 ];
@@ -29,7 +40,7 @@ const SCRIPT_SUFFIXES = [".js", ".mjs", ".cjs", ".ts", ".py", ".rb"];
 const LOSSY = new TextDecoder("utf-8");
 
 export type Process = { pid: number; ppid: number; path: string; argv: string[] };
-export type Caller = { name: string; app?: string };
+export type Caller = { name: string; agent?: string; app?: string; title?: string };
 
 function isWhiteSpace(code: number): boolean {
   return (code >= 0x09 && code <= 0x0d) || code === 0x20 || code === 0x85 || code === 0xa0 || code === 0x1680 || (code >= 0x2000 && code <= 0x200a)
@@ -55,7 +66,7 @@ function trimWhiteSpace(chars: string[]): string[] {
   return chars.slice(start, end);
 }
 
-export function cleanName(text: string): string | undefined {
+function cleanText(text: string, max: number): string | undefined {
   let kept = "";
   for (const char of text.toWellFormed()) {
     const code = char.codePointAt(0)!;
@@ -63,8 +74,23 @@ export function cleanName(text: string): string | undefined {
     else if (!isControl(code)) kept += char;
   }
   const joined = kept.split(" ").filter((word) => word !== "").join(" ");
-  const name = trimWhiteSpace(Array.from(joined).slice(0, MAX_NAME)).join("");
-  return name === "" ? undefined : name;
+  const out = trimWhiteSpace(Array.from(joined).slice(0, max)).join("");
+  return out === "" ? undefined : out;
+}
+
+export function cleanName(text: string): string | undefined {
+  return cleanText(text, MAX_NAME);
+}
+
+export function cleanTitle(text: string): string | undefined {
+  return cleanText(text, MAX_TITLE);
+}
+
+export function canonicalAgent(raw: string): string | undefined {
+  const key = raw.trim().toLowerCase();
+  if (key === "") return undefined;
+  const known = AGENTS.find(([slug, display]) => slug === key || display.toLowerCase() === key);
+  return known ? known[1] : cleanName(raw);
 }
 
 function baseName(word: string): string {
@@ -237,12 +263,45 @@ export function ancestry(start: number, read: (pid: number) => Process | undefin
   return chain;
 }
 
+let overrideAgent: string | undefined;
+let overrideTitle: string | undefined;
+
+export function setCallerOverride(next: { agent?: string | undefined; title?: string | undefined }): void {
+  if (next.agent !== undefined) {
+    overrideAgent = cleanName(next.agent);
+    cached = undefined;
+  }
+  if (next.title !== undefined) {
+    overrideTitle = cleanTitle(next.title);
+    cached = undefined;
+  }
+}
+
+export function clearCallerOverride(): void {
+  overrideAgent = undefined;
+  overrideTitle = undefined;
+  cached = undefined;
+}
+
 export function currentCaller(): Caller {
-  return fromChain(ancestry(process.ppid));
+  const base = fromChain(ancestry(process.ppid));
+  const rawAgent = overrideAgent ?? (typeof process.env["ARDIA_AGENT"] === "string" ? cleanName(process.env["ARDIA_AGENT"]) : undefined);
+  const rawTitle = overrideTitle ?? (typeof process.env["ARDIA_TASK_TITLE"] === "string" ? cleanTitle(process.env["ARDIA_TASK_TITLE"]) : undefined);
+  const resolvedName = rawAgent !== undefined ? (canonicalAgent(rawAgent) ?? base.name) : base.name;
+  return {
+    name: resolvedName,
+    ...(rawAgent !== undefined ? { agent: rawAgent } : {}),
+    ...(base.app !== undefined && rawAgent === undefined ? { app: base.app } : {}),
+    ...(rawTitle !== undefined ? { title: rawTitle } : {}),
+  };
 }
 
 export function callerWire(caller: Caller): JsonObject {
-  return object(caller.app === undefined ? [["name", caller.name]] : [["name", caller.name], ["app", caller.app]]);
+  const entries: [string, string][] = [["name", caller.name]];
+  if (caller.agent !== undefined) entries.push(["agent", caller.agent]);
+  if (caller.app !== undefined) entries.push(["app", caller.app]);
+  if (caller.title !== undefined) entries.push(["title", caller.title]);
+  return object(entries);
 }
 
 let cached: JsonObject | undefined;

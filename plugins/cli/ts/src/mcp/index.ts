@@ -4,7 +4,8 @@ import { connectAt, peerUid } from "../libc.ts";
 import { dumps, type JsonObject, object, type Value } from "../json.ts";
 import { closeDir } from "../privatefs.ts";
 import { uid } from "../paths.ts";
-import { cachedCaller } from "../caller.ts";
+import { cachedCaller, setCallerOverride } from "../caller.ts";
+import { call as callControl } from "../control.ts";
 import { shareable } from "../telemetry.ts";
 import { cliVersion } from "../version.ts";
 import { Found } from "../browse/args.ts";
@@ -17,10 +18,10 @@ import { agentEnv, type Endpoint, endpointChoice, endpointKey, envSession, names
 import { autoSessionsOn, claimAutoSession } from "../browse/serve.ts";
 import { Call } from "../telemetry.ts";
 import { type ManageArgs, manageMain, MCP_MANAGE_HELP, parseManage } from "./install.ts";
-import { type DisplayRef, MAX_DISPLAY_IMAGES, type TabInfo } from "./tools.ts";
+import { type DisplayRef, MAX_DISPLAY_IMAGES, type ProfileSummary, type TabInfo } from "./tools.ts";
 import { checkSocket, deriveAutoSession, NoDaemon, openBrowseDir } from "../browse/session.ts";
 import { stripLoneSurrogates } from "../browse/untrusted.ts";
-import { McpServer, serveStdio } from "./server.ts";
+import { DEFAULT_REPL_IDLE_TIMEOUT_MS, McpServer, serveStdio } from "./server.ts";
 import type { Daemon, DaemonAnswer, DaemonRequest } from "./tools.ts";
 import { formatG } from "../util/numbers.ts";
 
@@ -32,36 +33,48 @@ const VALUE_FLAGS: Readonly<Record<string, string>> = {
   "--namespace": "namespace",
   "--cdp": "cdp",
   "--timeout": "timeout",
+  "--idle-timeout": "idle_timeout",
+  "--agent": "agent",
+  "--title": "title",
 };
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const FALLBACK_DEADLINE_S = 960;
 const PLUGIN_REFUSED = 77;
 const USAGE_STATUS = 2;
+export const ORPHAN_CHECK_INTERVAL_MS = 30_000;
 
-export const MCP_HELP = `Usage: ardia [--port N] [--session S] mcp [--port N] [--session S] [--namespace NS] [--data-dir DIR] [--socket PATH]
+export const MCP_HELP = `Usage: ardia [--port N] [--session S] mcp [--read-only] [--port N] [--session S] [--namespace NS] [--data-dir DIR] [--agent NAME] [--title TEXT] [--idle-timeout MS] [--socket PATH]
 
 Runs a Model Context Protocol server on stdin/stdout (newline-delimited JSON-RPC or Content-Length framing)
-that drives the Ardia browser through the browse daemon, with two tools: browser_repl and browser_act.
+that drives the Ardia browser through the browse daemon, with browser_profiles, browser_repl and browser_act
+(or browser_profiles and browser_read with --read-only).
 
   ardia mcp install            (adds it to Claude Code, Codex and Cursor; see ardia mcp install --help)
   claude mcp add ardia -- ardia mcp
   codex mcp add ardia -- ardia mcp
 
+--read-only restricts the server to read-only inspection tools (browser_profiles, browser_read).
 --socket PATH talks to an already running daemon socket instead of starting one.
 `;
 
 export const MANAGE_ACTIONS: ReadonlySet<string> = new Set(["install", "uninstall", "status"]);
 export const CLAIM_EVERY_MS = 5_000;
 
-export type McpArgs = { found: Found; socket: string | undefined; help: boolean };
+export type McpArgs = { found: Found; socket: string | undefined; readOnly: boolean; help: boolean };
 
-function takeFlags(argv: readonly string[], from: number, found: Found, allowSocket: boolean): { at: number; socket: string | undefined; help: boolean } | { error: string } {
+function takeFlags(argv: readonly string[], from: number, found: Found, allowSocket: boolean): { at: number; socket: string | undefined; readOnly: boolean; help: boolean } | { error: string } {
   let at = from;
   let socket: string | undefined;
+  let readOnly = false;
   let help = false;
   while (at < argv.length) {
     const token = argv[at] as string;
     if (token === "--json") {
+      at += 1;
+      continue;
+    }
+    if (allowSocket && token === "--read-only") {
+      readOnly = true;
       at += 1;
       continue;
     }
@@ -88,7 +101,7 @@ function takeFlags(argv: readonly string[], from: number, found: Found, allowSoc
     if (known === "socket") socket = value;
     else found.values.set(known, value);
   }
-  return { at, socket, help };
+  return { at, socket, readOnly, help };
 }
 
 export type ManageCall = { manage: ManageArgs };
@@ -108,7 +121,7 @@ export function mcpArgv(argv: readonly string[]): McpArgs | { error: string } | 
   if ("error" in leading || argv[leading.at] !== "mcp") return undefined;
   const trailing = takeFlags(argv, leading.at + 1, found, true);
   if ("error" in trailing) return trailing;
-  return { found, socket: trailing.socket, help: trailing.help };
+  return { found, socket: trailing.socket, readOnly: trailing.readOnly, help: trailing.help };
 }
 
 function endpointLabel(endpoint: Endpoint): string {
@@ -557,6 +570,40 @@ export class SessionDaemon implements Daemon {
     conn?.destroy();
   }
 
+  async listProfiles(): Promise<ProfileSummary[]> {
+    const dataDir = this.found.value("data_dir");
+    const raw = await callControl(dataDir, "profiles.list", object([]), 5);
+    if (!Array.isArray(raw)) return [];
+    const out: ProfileSummary[] = [];
+    for (const item of raw) {
+      if (!(item instanceof Map)) continue;
+      const id = String(item.get("id") ?? "");
+      const name = String(item.get("name") ?? id);
+      if (id === "") continue;
+      const isDefault = item.get("default") === true;
+      let containers: ProfileSummary["containers"];
+      try {
+        const listed = await callControl(dataDir, "profiles.containers", object([["profile", id]]), 5);
+        if (listed instanceof Map && Array.isArray(listed.get("containers"))) {
+          containers = (listed.get("containers") as Value[])
+            .filter((entry): entry is JsonObject => entry instanceof Map)
+            .map((entry) => ({
+              id: String(entry.get("id") ?? ""),
+              name: String(entry.get("name") ?? ""),
+            }))
+            .filter((entry) => entry.id !== "");
+        }
+      } catch {}
+      out.push({
+        id,
+        name,
+        ...(isDefault ? { default: true } : {}),
+        ...(containers && containers.length > 0 ? { containers } : {}),
+      });
+    }
+    return out;
+  }
+
   private async persistentConn(signal?: AbortSignal): Promise<{ conn: PersistentDaemonConn; reused: boolean }> {
     if (signal?.aborted) throw new BrowseError("cancelled", 130, "interrupted");
     if (this.closed) throw new BrowseError("daemon client closed", 1, "daemon_unreachable");
@@ -828,6 +875,40 @@ export function mcpManageMain(parsed: ManageCall | { error: string }): number {
   return manageMain(parsed.manage, (text) => process.stdout.write(text));
 }
 
+export function parentAlive(initialPpid: number, currentPpid: number = process.ppid, probe: (pid: number) => boolean = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code !== "ESRCH";
+  }
+}): boolean {
+  if (initialPpid <= 1) return true;
+  if (currentPpid <= 1 || currentPpid !== initialPpid) return false;
+  return probe(initialPpid);
+}
+
+export function startOrphanWatchdog(
+  initialPpid: number,
+  intervalMs: number,
+  onOrphan: () => void,
+  check: () => boolean = () => parentAlive(initialPpid),
+): () => void {
+  if (initialPpid <= 1 || intervalMs <= 0) return () => undefined;
+  const timer = setInterval(() => {
+    if (!check()) {
+      clearInterval(timer);
+      onOrphan();
+    }
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+export function lifecycleLog(event: "startup" | "shutdown", fields: Record<string, unknown>): string {
+  return `${JSON.stringify({ event, source: "ardia-mcp", pid: process.pid, ppid: process.ppid, timestamp: new Date().toISOString(), ...fields })}\n`;
+}
+
 export async function mcpMain(parsed: McpArgs | { error: string }): Promise<number> {
   if ("error" in parsed) {
     stderr(`ardia: ${parsed.error}\n${MCP_HELP}`);
@@ -841,6 +922,21 @@ export async function mcpMain(parsed: McpArgs | { error: string }): Promise<numb
     stderr("ardia: mcp isn't available to plugins\n");
     return PLUGIN_REFUSED;
   }
+  const agentFlag = parsed.found.value("agent");
+  const titleFlag = parsed.found.value("title");
+  if (agentFlag !== undefined || titleFlag !== undefined) {
+    setCallerOverride({ agent: agentFlag, title: titleFlag });
+  }
+  const idleRaw = parsed.found.value("idle_timeout");
+  let replIdleTimeoutMs = DEFAULT_REPL_IDLE_TIMEOUT_MS;
+  if (idleRaw !== undefined) {
+    const parsedIdle = Number(idleRaw);
+    if (!Number.isInteger(parsedIdle) || parsedIdle < 0) {
+      stderr("ardia: --idle-timeout takes a non-negative whole number of milliseconds\n");
+      return USAGE_STATUS;
+    }
+    replIdleTimeoutMs = parsedIdle;
+  }
   let daemon: SessionDaemon;
   try {
     daemon = new SessionDaemon(parsed.found, parsed.socket);
@@ -848,17 +944,38 @@ export async function mcpMain(parsed: McpArgs | { error: string }): Promise<numb
     stderr(`ardia: ${error instanceof Error ? error.message : String(error)}\n`);
     return USAGE_STATUS;
   }
-  const server = new McpServer({ daemon, version: cliVersion(), log: (line) => stderr(`${line}\n`) });
+  const server = new McpServer({
+    daemon,
+    version: cliVersion(),
+    readOnly: parsed.readOnly,
+    replIdleTimeoutMs,
+    onCaller: (next) => setCallerOverride(next),
+    log: (line) => stderr(`${line}\n`),
+  });
+  let shutdownReason = "stdin-end";
+  stderr(
+    lifecycleLog("startup", {
+      readOnly: parsed.readOnly,
+      replIdleTimeoutMs,
+      orphanCheckIntervalMs: ORPHAN_CHECK_INTERVAL_MS,
+    }),
+  );
   const session = serveStdio(server, process.stdin, (bytes) => new Promise((resolve, reject) => process.stdout.write(bytes, (error) => (error ? reject(error) : resolve()))));
-  const stop = () => session.stop();
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
-  process.once("SIGHUP", stop);
-  process.stdout.on("error", stop);
+  const stopWith = (reason: string) => () => {
+    shutdownReason = reason;
+    session.stop();
+  };
+  const stopWatchdog = startOrphanWatchdog(process.ppid, ORPHAN_CHECK_INTERVAL_MS, stopWith("parent-exited"));
+  process.once("SIGTERM", stopWith("sigterm"));
+  process.once("SIGINT", stopWith("sigint"));
+  process.once("SIGHUP", stopWith("sighup"));
+  process.stdout.on("error", stopWith("stdout-error"));
   try {
     await session.done;
   } finally {
+    stopWatchdog();
     daemon.close();
+    stderr(lifecycleLog("shutdown", { reason: shutdownReason, exitCode: 0 }));
   }
   return 0;
 }

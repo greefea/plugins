@@ -21,12 +21,22 @@ export const TARGETS: Readonly<Record<string, [string, string]>> = {
   "claude-code": [".claude/skills", ".claude/skills"],
   cursor: [".cursor/skills", ".cursor/skills"],
   opencode: [".config/opencode/skills", ".opencode/skills"],
+  "t3-code": [".t3/skills", ".t3/skills"],
+  hermes: [".hermes/skills", ".hermes/skills"],
+  openclaw: [".openclaw/skills", ".openclaw/skills"],
+  herdr: [".herdr/skills", ".herdr/skills"],
+  orca: [".orca/skills", ".orca/skills"],
 };
 const AGENT_HOMES: [string, string][] = [
   ["claude-code", ".claude"],
   ["codex", ".codex"],
   ["cursor", ".cursor"],
   ["opencode", ".config/opencode"],
+  ["t3-code", ".t3"],
+  ["hermes", ".hermes"],
+  ["openclaw", ".openclaw"],
+  ["herdr", ".herdr"],
+  ["orca", ".orca"],
 ];
 
 export type Lines = { status: number; out: string[]; outputChars?: number; counts?: [string, number][] };

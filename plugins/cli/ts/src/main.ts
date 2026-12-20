@@ -150,7 +150,54 @@ async function runThinRecord(): Promise<number> {
   return 0;
 }
 
+function takeCallerFlags(argv: string[]): { argv: string[]; agent?: string; title?: string } {
+  const out: string[] = [];
+  let agent: string | undefined;
+  let title: string | undefined;
+  let index = 0;
+  let seenCommand = false;
+  while (index < argv.length) {
+    const token = argv[index] as string;
+    if (token === "--") {
+      out.push(...argv.slice(index));
+      break;
+    }
+    if (!seenCommand) {
+      if (token === "--agent" && index + 1 < argv.length) {
+        agent = argv[index + 1];
+        index += 2;
+        continue;
+      }
+      if (token.startsWith("--agent=")) {
+        agent = token.slice("--agent=".length);
+        index += 1;
+        continue;
+      }
+      if (token === "--title" && index + 1 < argv.length) {
+        title = argv[index + 1];
+        index += 2;
+        continue;
+      }
+      if (token.startsWith("--title=")) {
+        title = token.slice("--title=".length);
+        index += 1;
+        continue;
+      }
+      if (!token.startsWith("-")) seenCommand = true;
+    }
+    out.push(token);
+    index += 1;
+  }
+  return { argv: out, ...(agent !== undefined ? { agent } : {}), ...(title !== undefined ? { title } : {}) };
+}
+
 async function main(argv: string[]): Promise<number> {
+  const extracted = takeCallerFlags(argv);
+  if (extracted.agent !== undefined || extracted.title !== undefined) {
+    const { setCallerOverride } = await import("./caller.ts");
+    setCallerOverride({ agent: extracted.agent, title: extracted.title });
+    argv = extracted.argv;
+  }
   if (argv[0] === "daemon") process.exit(await (await import("./browse/daemon/main.ts")).daemonMain(argv.slice(1)));
   if (argv.length === 1 && argv[0] === FLUSH_ARGUMENT) return runFlusher();
   if (argv.length === 1 && argv[0] === THIN_RECORD_ARGUMENT) return runThinRecord();

@@ -9,13 +9,19 @@ export const ANNOUNCE_TIMEOUT = 1.0;
 export const SOCKET_FILE = "ArdiaControl.sock";
 export const PROTOCOL = 4;
 const MAX_NAME = 40;
+const MAX_TITLE = 80;
 const MAX_APP_PATH = 1024;
 const SUN_PATH_MAX = LINUX ? 107 : 104;
 const MAX_LINE = 1024 * 1024;
 
-export type Caller = { readonly name: string; readonly app: string | null };
+export type Caller = {
+  readonly name: string;
+  readonly app: string | null;
+  readonly agent?: string | null;
+  readonly title?: string | null;
+};
 
-export function cleanName(text: unknown): string | null {
+function cleanBounded(text: unknown, max: number): string | null {
   if (typeof text !== "string") return null;
   let kept = "";
   for (const char of text) {
@@ -23,8 +29,16 @@ export function cleanName(text: unknown): string | null {
     else if (!/\p{C}/u.test(char)) kept += char;
   }
   const joined = kept.split(/\s+/u).filter((part) => part !== "").join(" ");
-  const name = [...joined].slice(0, MAX_NAME).join("").trim();
-  return name || null;
+  const out = [...joined].slice(0, max).join("").trim();
+  return out || null;
+}
+
+export function cleanName(text: unknown): string | null {
+  return cleanBounded(text, MAX_NAME);
+}
+
+export function cleanTitle(text: unknown): string | null {
+  return cleanBounded(text, MAX_TITLE);
 }
 
 export function outerBundle(file: string): string | null {
@@ -43,19 +57,37 @@ export function outerBundle(file: string): string | null {
 export function parseCaller(raw: unknown): Caller | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const fields = raw as Record<string, unknown>;
-  const name = cleanName(fields["name"]);
+  const agent = cleanName(fields["agent"]);
+  const name = cleanName(fields["name"]) ?? agent;
   if (name === null) return null;
   const app = fields["app"];
   const usable = typeof app === "string" && [...app].length <= MAX_APP_PATH && app.startsWith("/") && !app.split("/").includes("..");
-  return { name, app: usable && outerBundle(`${app}/Contents/MacOS`) === app ? app : null };
+  const title = cleanTitle(fields["title"]);
+  return {
+    name,
+    app: usable && outerBundle(`${app}/Contents/MacOS`) === app ? app : null,
+    ...(agent ? { agent } : {}),
+    ...(title ? { title } : {}),
+  };
 }
 
 export function sameCaller(a: Caller | null, b: Caller | null): boolean {
-  return a !== null && b !== null && a.name === b.name && a.app === b.app;
+  return (
+    a !== null &&
+    b !== null &&
+    a.name === b.name &&
+    a.app === b.app &&
+    (a.agent ?? null) === (b.agent ?? null) &&
+    (a.title ?? null) === (b.title ?? null)
+  );
 }
 
 export function wire(caller: Caller): Record<string, string> {
-  return caller.app ? { name: caller.name, app: caller.app } : { name: caller.name };
+  const out: Record<string, string> = { name: caller.name };
+  if (caller.agent) out["agent"] = caller.agent;
+  if (caller.app) out["app"] = caller.app;
+  if (caller.title) out["title"] = caller.title;
+  return out;
 }
 
 export function announcePaths(controlFile: string, linux: boolean = LINUX, namedRoot?: string): readonly [string, ...string[]] {
