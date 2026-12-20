@@ -315,10 +315,10 @@ describe("MCP inline images from display()", () => {
   });
 
   test("the tool text teaches display() and frame refs within the budget", () => {
-    const repl = TOOLS[0].description;
+    const repl = TOOLS.find((tool) => tool.name === "browser_repl")!.description;
     expect(repl).toContain("display(shot)");
     expect(INSTRUCTIONS).toContain("display(await page.screenshot({ marks: true, scale: 0.5 }))");
     expect(INSTRUCTIONS).toContain("@fNeM");
-    expect(Math.ceil((JSON.stringify(TOOLS).length + INSTRUCTIONS.length) / 4)).toBeLessThan(560);
+    expect(Math.ceil((JSON.stringify(TOOLS).length + INSTRUCTIONS.length) / 4)).toBeLessThan(800);
   });
 });

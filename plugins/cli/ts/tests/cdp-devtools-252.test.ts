@@ -671,14 +671,16 @@ describe("MCP: DevTools stay within two tools, fenced and reachable on a fresh s
     const server = new McpServer({ daemon: { run: async () => ({ exit: 0, out: "", err: "", code: null }) }, version: "1" });
     const reply = await server.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tools = (reply?.["result"] as { tools: { name: string; description: string }[] }).tools;
-    expect(tools.map((tool) => tool.name)).toEqual(["browser_repl", "browser_act"]);
-    expect(JSON.stringify(TOOLS).length).toBeLessThan(2200);
-    expect(Math.ceil((JSON.stringify(TOOLS).length + INSTRUCTIONS.length) / 4)).toBeLessThan(560);
-    expect(tools[0]?.description).toContain("page.{cdp,cdpEvents,waitForCdpEvent,console,errors,network,styles,issues,perf,a11y,cookies,storage,trace,profiler,logpoint}");
-    expect(tools[0]?.description).toContain("cdp(m,p,{target:'browser'})");
-    expect(tools[1]?.description).toContain("cdp <Domain.method>|events|wait|session|reset");
+    expect(tools.map((tool) => tool.name)).toEqual(["browser_profiles", "browser_repl", "browser_act"]);
+    expect(JSON.stringify(TOOLS).length).toBeLessThan(2600);
+    expect(Math.ceil((JSON.stringify(TOOLS).length + INSTRUCTIONS.length) / 4)).toBeLessThan(800);
+    const repl = tools.find((tool) => tool.name === "browser_repl");
+    const act = tools.find((tool) => tool.name === "browser_act");
+    expect(repl?.description).toContain("page.{cdp,cdpEvents,waitForCdpEvent,console,errors,network,styles,issues,perf,a11y,cookies,storage,trace,profiler,logpoint}");
+    expect(repl?.description).toContain("cdp(m,p,{target:'browser'})");
+    expect(act?.description).toContain("cdp <Domain.method>|events|wait|session|reset");
     for (const name of ["console", "errors", "network", "styles", "issues", "perf", "a11y", "trace", "profiler", "logpoint", "cookies", "storage"]) {
-      expect(tools[1]?.description).toContain(name);
+      expect(act?.description).toContain(name);
     }
   });
 

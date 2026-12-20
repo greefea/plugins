@@ -75,7 +75,7 @@ export const TOOLS = [
       "Primary: persistent JS REPL on Ardia (const/let persist; last expr returned; >8KB->$outN). " +
       "page.{here,snapshot,read,form,query,checkLayout,goto,click,fill,fillForm,select,press,hover,mouse,locator,getByRole,fetch,evaluate,screenshot}; " +
       "display(shot), openTab, openOrAttachTab, focusTab, attachActiveTab, listTabs, closeTab. " +
-      "DevTools: page.{cdp,cdpEvents,waitForCdpEvent,console,errors,network,styles,issues,perf,a11y,cookies,storage,trace,profiler,logpoint}. Batch in ONE call.",
+      "DevTools: page.{cdp,cdpEvents,waitForCdpEvent,console,errors,network,styles,issues,perf,a11y,cookies,storage,trace,profiler,logpoint}, cdp(m,p,{target:'browser'}). Batch in ONE call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -98,7 +98,7 @@ export const TOOLS = [
     title: "Single Browse Command",
     description:
       "Run one `ardia browse` command (here, snapshot -i --fold --cached, check-layout, screenshot --scale 0.5 --marks, read, form, batch). " +
-      "DevTools: cdp|console|errors|network|styles|issues|perf|a11y|trace|profiler|logpoint|cookies|storage.",
+      "DevTools: cdp <Domain.method>|events|wait|session|reset, console|errors|network|styles|issues|perf|a11y|trace|profiler|logpoint|cookies|storage.",
     inputSchema: {
       type: "object",
       properties: {

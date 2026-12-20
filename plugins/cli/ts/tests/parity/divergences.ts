@@ -30,6 +30,8 @@ export const RULES: Record<string, string> = {
   "manifest-v3": "manifest 3 is now validated rather than refused as needing a newer Ardia (src/plugin-v3.ts)",
   "stale-schema-ceiling":
     "a plugin.schema.json an older Ardia wrote can't state a manifest ceiling under 3 for a manifest of 3 or more, since this CLI checks manifest 3 itself, so a manifest 9 refusal says Ardia reads up to 3 where the capture said 1 (src/plugin-rules.ts)",
+  "skills-targets":
+    "skills install now accepts additional coding-agent targets (t3-code, hermes, openclaw, herdr, orca); its --target help lines and invalid-choice list read as the captured five targets (src/skills.ts)",
 };
 
 const LINUX_OFFLINE = 'ardia: Ardia isn\'t running, or "Let the ardia command control Ardia" is off in Settings.';
@@ -110,10 +112,28 @@ const V3_LEGACY_CHECK_NOW = "  title isn't a key of a manifest v3 plugin\n  id m
 const V3_LEGACY_CHECK_THEN = "  manifest 3 needs a newer Ardia (this one reads up to 2)\n";
 const STALE_SCHEMA_CEILING_NOW = "  manifest 9 needs a newer Ardia (this one reads up to 3)\n";
 const STALE_SCHEMA_CEILING_THEN = "  manifest 9 needs a newer Ardia (this one reads up to 1)\n";
+const SKILLS_TARGET_HELP_80_NOW =
+  "  --target TARGET  general, codex, claude-code, cursor, opencode, t3-code,\n" +
+  "                   hermes, openclaw, herdr or orca; repeat for several\n" +
+  "                   (default: general)";
+const SKILLS_TARGET_HELP_80_THEN =
+  "  --target TARGET  general, codex, claude-code, cursor or opencode; repeat for\n" +
+  "                   several (default: general)";
+const SKILLS_TARGET_HELP_100_NOW =
+  "  --target TARGET  general, codex, claude-code, cursor, opencode, t3-code, hermes, openclaw, herdr\n" +
+  "                   or orca; repeat for several (default: general)";
+const SKILLS_TARGET_HELP_100_THEN =
+  "  --target TARGET  general, codex, claude-code, cursor or opencode; repeat for several (default:\n" +
+  "                   general)";
+const SKILLS_TARGET_CHOICES_NOW = "(choose from 'claude-code', 'codex', 'cursor', 'general', 'herdr', 'hermes', 'openclaw', 'opencode', 'orca', 't3-code')";
+const SKILLS_TARGET_CHOICES_THEN = "(choose from 'claude-code', 'codex', 'cursor', 'general', 'opencode')";
 
 function swapped(text: string): string {
   let out = text.includes(V3_LEGACY_CHECK_NOW) ? text.split(V3_LEGACY_CHECK_NOW).join(V3_LEGACY_CHECK_THEN) : text;
   out = out.split(STALE_SCHEMA_CEILING_NOW).join(STALE_SCHEMA_CEILING_THEN);
+  out = out.split(SKILLS_TARGET_HELP_80_NOW).join(SKILLS_TARGET_HELP_80_THEN);
+  out = out.split(SKILLS_TARGET_HELP_100_NOW).join(SKILLS_TARGET_HELP_100_THEN);
+  out = out.split(SKILLS_TARGET_CHOICES_NOW).join(SKILLS_TARGET_CHOICES_THEN);
   for (const swap of frozenSwaps()) if (out.includes(swap.now)) out = out.split(swap.now).join(swap.then);
   return out;
 }

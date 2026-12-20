@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import "./libc-loaded.ts";
 import { canonicalAgent, clearCallerOverride, currentCaller, callerWire, setCallerOverride } from "../src/caller.ts";
 import { parseCaller, sameCaller, wire } from "../src/browse/daemon/announce.ts";
 import { lifecycleLog, mcpArgv, parentAlive, startOrphanWatchdog } from "../src/mcp/index.ts";
