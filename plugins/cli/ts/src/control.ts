@@ -401,6 +401,7 @@ export async function call(dataDir: string | undefined, method: string, params: 
     }
   }
   return withSession(dataDir, async (session) => {
+    if (params !== undefined && unsendable(params)) throw new Unsendable();
     return session.call(method, params, timeout, requireOutcome);
   });
 }
