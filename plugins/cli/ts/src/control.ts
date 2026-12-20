@@ -9,6 +9,7 @@ import { baseName, errnoOf, join, LINUX, purePath, envSet, expandUser, home, str
 import { MIN_APP_PROTOCOL, PROTOCOL, SOCKET_FILE } from "./protocol.ts";
 import { toStderr } from "./printable.ts";
 import { cachedCaller } from "./caller.ts";
+import { remoteControlCall, resolveRemoteHost } from "./remote.ts";
 import { controlFilePath, firstAccepting, gpuiDataDir, socketOrder, webuiDataDir } from "./socket-folder.ts";
 import { strOf } from "./util/repr.ts";
 import { truthy } from "./util/values.ts";
@@ -376,9 +377,30 @@ export async function withSession<T>(dataDir: string | undefined, work: (session
   }
 }
 
-export function call(dataDir: string | undefined, method: string, params: Value | undefined, timeout: number = CALL_TIMEOUT, requireOutcome = false): Promise<Value> {
+export async function call(dataDir: string | undefined, method: string, params: Value | undefined, timeout: number = CALL_TIMEOUT, requireOutcome = false): Promise<Value> {
+  if (params !== undefined && unsendable(params)) throw new Unsendable();
+  let remoteHost = null;
+  try {
+    remoteHost = resolveRemoteHost();
+  } catch (error) {
+    throw new ControlFailure({
+      kind: "unreachable",
+      message: error instanceof Error ? error.message : String(error),
+      sent: false,
+    });
+  }
+  if (remoteHost !== null) {
+    try {
+      return await remoteControlCall(remoteHost, method, params, timeout);
+    } catch (error) {
+      throw new ControlFailure({
+        kind: "unreachable",
+        message: error instanceof Error ? error.message : String(error),
+        sent: false,
+      });
+    }
+  }
   return withSession(dataDir, async (session) => {
-    if (params !== undefined && unsendable(params)) throw new Unsendable();
     return session.call(method, params, timeout, requireOutcome);
   });
 }

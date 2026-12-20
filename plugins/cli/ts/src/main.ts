@@ -150,7 +150,50 @@ async function runThinRecord(): Promise<number> {
   return 0;
 }
 
+function takeHostFlag(argv: string[]): { argv: string[]; host?: string } {
+  const out: string[] = [];
+  let host: string | undefined;
+  let index = 0;
+  let seenCommand = false;
+  while (index < argv.length) {
+    const token = argv[index] as string;
+    if (token === "--") {
+      out.push(...argv.slice(index));
+      break;
+    }
+    if (!seenCommand) {
+      if (token === "--host" && index + 1 < argv.length) {
+        host = argv[index + 1];
+        index += 2;
+        continue;
+      }
+      if (token.startsWith("--host=")) {
+        host = token.slice("--host=".length);
+        index += 1;
+        continue;
+      }
+      if (!token.startsWith("-")) seenCommand = true;
+    }
+    out.push(token);
+    index += 1;
+  }
+  return { argv: out, ...(host !== undefined ? { host } : {}) };
+}
+
 async function main(argv: string[]): Promise<number> {
+  const hostExtracted = takeHostFlag(argv);
+  if (hostExtracted.host !== undefined) {
+    const { setHostOverride } = await import("./remote.ts");
+    setHostOverride(hostExtracted.host);
+    argv = hostExtracted.argv;
+  }
+  if (argv[0] === "host") {
+    const { serveHostCommand } = await import("./remote.ts");
+    const result = serveHostCommand(argv.slice(1));
+    if (result.out) process.stdout.write(result.out);
+    if (result.err) toStderr(result.err);
+    return result.status;
+  }
   if (argv[0] === "daemon") process.exit(await (await import("./browse/daemon/main.ts")).daemonMain(argv.slice(1)));
   if (argv.length === 1 && argv[0] === FLUSH_ARGUMENT) return runFlusher();
   if (argv.length === 1 && argv[0] === THIN_RECORD_ARGUMENT) return runThinRecord();
